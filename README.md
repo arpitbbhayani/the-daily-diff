@@ -8,6 +8,7 @@ The Daily Diff is an engineering newspaper curated by [Arpit Bhayani](https://ar
 - Dark and light theme support with an authentic newsprint-style layout.
 - Detailed metadata for each story including author attribution, tags, and interest scores.
 - Feeds available via RSS, Markdown (`/md`), and JSON (`/json`), optimized for readers and LLMs (GEO).
+- EPUB editions for e-readers (`/YYYY-MM-DD.epub`, `/latest.epub`) and an OPDS catalog (`/opds.xml`) that readers such as CrossPoint (Xteink X3/X4), KOReader and Kobo can browse and download from directly.
 
 ## Development
 
