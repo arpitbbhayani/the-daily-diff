@@ -37,7 +37,7 @@ export async function GET(context: APIContext) {
       `Built for software engineers who value depth over noise.</p>`;
 
     return {
-      title: `${SITE_METADATA.name} — ${label}`,
+      title: `${SITE_METADATA.name} - ${label}`,
       pubDate: new Date(`${day}T00:00:00`),
       description,
       link: `/${day}/`,

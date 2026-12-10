@@ -31,7 +31,7 @@ export const GET: APIRoute = async ({ props }) => {
 	output += `canonical_url: https://tdd.cat/${day}/\n`;
 	output += `---\n\n`;
 
-	output += `# ${SITE_METADATA.name} — ${label}\n\n`;
+	output += `# ${SITE_METADATA.name} - ${label}\n\n`;
 	output += `> An Engineering Newspaper curated by [${SITE_METADATA.curator}](${SITE_METADATA.curatorUrl})\n\n`;
 	output += `--------------------------------------------------------------------------------\n\n`;
 
