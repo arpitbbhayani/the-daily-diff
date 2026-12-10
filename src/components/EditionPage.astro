@@ -4,11 +4,17 @@ import ThemeToggleButton from './ThemeToggleButton.astro';
 import Footer from './Footer.astro';
 import { SITE_METADATA } from '../config';
 
-const SOURCE_LABEL: Record<string, string> = {
-	arxiv: 'arXiv',
-	hn: 'HN',
-	github: 'GitHub',
+const EVENT_TYPE_LABEL: Record<string, string> = {
+	deep_dive: 'Deep Dive',
+	research: 'Research',
+	release: 'Release',
+	postmortem: 'Postmortem',
+	tutorial: 'Guide',
+	opinion: 'Essay',
 	news: 'News',
+	benchmark: 'Benchmark',
+	tool: 'Tool',
+	case_study: 'Case Study',
 };
 
 interface StoryProps {
@@ -23,10 +29,10 @@ interface StoryProps {
 	comments?: string;
 	hn_id?: string;
 	section?: string;
+	event_type?: string;
 	isNews?: boolean;
 	depth_score?: number;
 	novelty_score?: number;
-	bodyHtml?: string;
 }
 
 interface Props {
@@ -42,10 +48,10 @@ interface Props {
 
 const { day, stories, issue, totalIssues, prevDay, nextDay, allDays, isHomepage = false } = Astro.props;
 
-function resolveImage(story: StoryProps, day: string) {
+function resolveImage(story: StoryProps) {
 	if (!story.image) return null;
 	if (story.image.startsWith('/')) {
-		return "https://tdd-edge.b-cdn.net/" + story.image;
+		return 'https://tdd-edge.b-cdn.net/' + story.image;
 	}
 	return story.image;
 }
@@ -57,43 +63,30 @@ const label = new Date(`${day}T00:00:00`).toLocaleDateString('en-US', {
 	day: 'numeric',
 });
 
-function bylineFor(story: StoryProps) {
+function authorShortFor(story: StoryProps) {
 	if (story.authors.length > 0) {
-		return `By ${story.authors[0]}${story.authors.length > 1 ? ' et al.' : ''}`;
+		return `${story.authors[0]}${story.authors.length > 1 ? ' et al.' : ''}`;
 	}
 	return null;
 }
 
-function sourceLabelFor(story: StoryProps) {
-	return SOURCE_LABEL[story.source] ?? story.source.toUpperCase();
-}
-
-// Deterministic PRNG seeded by the day, so the feature spacing looks random
-// but stays stable across re-renders of the same edition.
-function createSeededRandom(seed: string) {
-	let h = 0;
-	for (let i = 0; i < seed.length; i++) {
-		h = (Math.imul(31, h) + seed.charCodeAt(i)) | 0;
+function domainFor(url: string) {
+	try {
+		return new URL(url).hostname.replace(/^www\./, '');
+	} catch {
+		return null;
 	}
-	let state = h >>> 0;
-	return () => {
-		state = (state + 0x6d2b79f5) | 0;
-		let t = Math.imul(state ^ (state >>> 15), 1 | state);
-		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-	};
 }
 
-function randomFeatureGap(rng: () => number) {
-	// A random multiple of 4: 4 (one horizontal after three vertical) or 8.
-	return 4 * (1 + Math.floor(rng() * 2));
+function eventTypeLabelFor(story: StoryProps) {
+	if (!story.event_type) return null;
+	return EVENT_TYPE_LABEL[story.event_type] ?? story.event_type.replace(/_/g, ' ');
 }
 
-const lead = stories[0];
-const rest = stories.slice(1);
+const lead = stories.find((s) => Boolean(resolveImage(s))) ?? stories[0];
 
-const pageTitle = isHomepage 
-	? 'The Daily Diff | An Engineering Newspaper Curated By Arpit Bhayani' 
+const pageTitle = isHomepage
+	? 'The Daily Diff | An Engineering Newspaper Curated By Arpit Bhayani'
 	: `${label} — ${SITE_METADATA.name} | Curated by ${SITE_METADATA.curator}`;
 
 const pageDescription = isHomepage
@@ -155,7 +148,7 @@ const breadcrumbSchema = {
 <Layout
 	title={pageTitle}
 	description={pageDescription}
-	image={resolveImage(lead, day) || undefined}
+	image={lead ? (resolveImage(lead) || undefined) : undefined}
 	type={isHomepage ? 'website' : 'article'}
 	publishedTime={`${day}T00:00:00Z`}
 	jsonLd={[issueSchema, breadcrumbSchema]}
@@ -177,9 +170,9 @@ const breadcrumbSchema = {
 						<button id="prev-day-btn" class="masthead-nav-btn" disabled={!prevDay} aria-label="Previous edition" title="Previous edition">
 							<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>
 						</button>
-						
+
 						<time class="masthead-eyebrow-center" datetime={day}>{label}</time>
-						
+
 						<button id="next-day-btn" class="masthead-nav-btn" disabled={!nextDay} aria-label="Next edition" title="Next edition">
 							<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
 						</button>
@@ -206,21 +199,10 @@ const breadcrumbSchema = {
 				<p class="masthead-tagline">
 					An Engineering Newspaper &middot; Curated by <a href={SITE_METADATA.curatorUrl} target="_blank" rel="noopener noreferrer" class="curator-link">{SITE_METADATA.curator}</a>
 				</p>
-				<pre class="masthead-cat masthead-cat--left">
-  /\_/\
- (=^.^=)
- (")_(")
-				</pre>
-				<pre class="masthead-cat masthead-cat--right">
-  /\_/\
- (=^.^=)
- (")_(")
-				</pre>
 				<hr class="masthead-rule-thick" />
-				
+
 				<div class="filter-bar">
 					<div class="filter-group source-filter" id="source-filter-container">
-						<span class="filter-label">Section</span>
 						<button class="filter-mobile-trigger" aria-haspopup="listbox" aria-expanded="false" id="source-filter-trigger">
 							<svg class="filter-trigger-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
 							<span class="filter-trigger-text" id="source-filter-text">HN</span>
@@ -230,24 +212,7 @@ const breadcrumbSchema = {
 						</button>
 						<div class="filter-options">
 							<button class="filter-btn active" data-filter="hn">HN</button>
-							<button class="filter-btn" data-filter="news">NEWS</button>
 							<button class="filter-btn" data-filter="github">GITHUB</button>
-						</div>
-					</div>
-
-					<div class="filter-group interest-filter" id="interest-filter-container">
-						<span class="filter-label">Signal</span>
-						<button class="filter-mobile-trigger" aria-haspopup="listbox" aria-expanded="false" id="interest-filter-trigger">
-							<svg class="filter-trigger-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-							<span class="filter-trigger-text" id="interest-filter-text">All</span>
-							<svg class="filter-chevron-icon" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-								<path d="m6 9 6 6 6-6"/>
-							</svg>
-						</button>
-						<div class="filter-options">
-							<button class="filter-btn active" data-filter="all">All</button>
-							<button class="filter-btn" data-filter="8">Recommended</button>
-							<button class="filter-btn" data-filter="9">Must-Read</button>
 						</div>
 					</div>
 				</div>
@@ -257,38 +222,21 @@ const breadcrumbSchema = {
 				<p>No stories match the selected filters in today's edition.</p>
 			</div>
 
-			{stories.length > 0 && (() => {
-				const featureRng = createSeededRandom(day);
-				let storiesSinceFeature = 0;
-				let nextFeatureGap = randomFeatureGap(featureRng);
-				let featureCount = 0;
-
-				return (
-				<section class="newspaper-columns">
-					{stories.map((story, index) => {
-						const img = resolveImage(story, day);
+			{stories.length > 0 && (
+				<section id="broadsheet-stage" class="broadsheet-stage">
+					{stories.map((story) => {
+						const img = resolveImage(story);
 						const hasImage = Boolean(img);
-						const isLead = index === 0;
-
-						let isFeature = false;
-						if (!isLead) {
-							storiesSinceFeature++;
-							if (storiesSinceFeature >= nextFeatureGap && hasImage) {
-								isFeature = true;
-								storiesSinceFeature = 0;
-								nextFeatureGap = randomFeatureGap(featureRng);
-								featureCount++;
-							}
-						}
-						const featureReverse = isFeature && featureCount % 2 === 0;
+						const domain = domainFor(story.url);
+						const author = authorShortFor(story);
+						const eventTypeLabel = eventTypeLabelFor(story);
+						const isMustRead = Boolean(story.interest_score && story.interest_score >= 9);
+						const isInitialLead = lead && story.slug === lead.slug;
 
 						const classes = [
 							'story',
-							isLead ? 'is-lead' : '',
-							isFeature ? 'is-feature' : '',
-							featureReverse ? 'is-feature-reverse' : '',
 							hasImage ? 'has-image' : 'no-image',
-						].filter(Boolean).join(' ');
+						].join(' ');
 
 						return (
 						<article
@@ -297,8 +245,7 @@ const breadcrumbSchema = {
 							data-source={story.source}
 							data-interest={story.interest_score}
 							data-is-news={story.isNews ? 'true' : 'false'}
-							data-feature={isFeature ? 'true' : undefined}
-							data-feature-reverse={featureReverse ? 'true' : undefined}
+							data-has-image={hasImage ? 'true' : 'false'}
 							itemscope
 							itemtype="https://schema.org/TechArticle"
 							itemprop="hasPart"
@@ -309,62 +256,73 @@ const breadcrumbSchema = {
 							{story.why_read && (
 								<meta itemprop="abstract" content={story.why_read} />
 							)}
-							<div class="story-byline">
-								{story.isNews && (
-									<>
-										<span class="story-badge story-badge--news">NEWS</span>
-										<span class="story-source-sep">&middot;</span>
-									</>
-								)}
-								{bylineFor(story) && <>{bylineFor(story)}<span class="story-source-sep">&middot;</span></>}
-								<a class="story-source-link" href={story.url} target="_blank" rel="noopener noreferrer">{sourceLabelFor(story)} &rsaquo;</a>
-								{story.comments && (
-									<>
-										<span class="story-source-sep">&middot;</span>
-										<a class="story-source-link" href={story.comments} target="_blank" rel="noopener noreferrer">Discuss &rsaquo;</a>
-									</>
-								)}
-								{(story.why_read || story.authors.length > 0) && (
-									<span class="why-info" tabindex="0">
-										<svg class="why-info-icon" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-										<span class="why-tooltip">
-											{story.why_read && <><strong>Why read:</strong> {story.why_read}</>}
-											{story.why_read && story.authors.length > 0 && <br />}
-											{story.authors.length > 0 && (
-												<><strong>Authors:</strong> {story.authors.join(', ')}</>
-											)}
-										</span>
-									</span>
+							<div class="story-kicker">
+								{story.isNews ? (
+									<span class="story-badge story-badge--news">NEWS</span>
+								) : eventTypeLabel ? (
+									<span class="story-kicker-type">{eventTypeLabel}</span>
+								) : null}
+								{isMustRead && (
+									<span class="story-signal" title="Must-Read" aria-label="Must-Read">&#9733;</span>
 								)}
 							</div>
 							<h2 class="story-headline" itemprop="headline">
 								<a href={story.url} target="_blank" rel="noopener noreferrer" itemprop="url">{story.title}</a>
 							</h2>
-							{img && (
-								<div class="story-image-wrapper is-loading">
-									<img
-										src={img}
-										alt={story.title}
-										class="story-featured-image loading"
-										loading={isLead ? "eager" : "lazy"}
-										fetchpriority={isLead ? "high" : "auto"}
-										decoding="async"
-										width="560"
-										height="418"
-										itemprop="image"
-										onload="this.classList.remove('loading'); this.parentElement.classList.remove('is-loading');"
-									/>
-								</div>
+							{!hasImage && story.why_read && (
+								<p class="story-why" itemprop="description">{story.why_read}</p>
 							)}
-							<div class="story-body content blog-content" itemprop="articleBody">
-								{story.bodyHtml ? <Fragment set:html={story.bodyHtml} /> : null}
+							{img && (
+								<figure class="story-figure">
+									<div class="story-image-wrapper is-loading">
+										<img
+											src={img}
+											alt={story.title}
+											class="story-featured-image loading"
+											loading={isInitialLead ? 'eager' : 'lazy'}
+											fetchpriority={isInitialLead ? 'high' : 'auto'}
+											decoding="async"
+											width="560"
+											height="418"
+											itemprop="image"
+											onload="this.classList.remove('loading'); this.parentElement.classList.remove('is-loading');"
+										/>
+									</div>
+								</figure>
+							)}
+							<div class="story-byline">
+								{domain && <span class="story-domain">{domain}</span>}
+								{domain && author && <span class="story-source-sep">&middot;</span>}
+								{author && <span class="story-author">{author}</span>}
+								{(story.comments || story.why_read || story.authors.length > 0) && (
+									<span class="story-actions">
+										{story.comments && (
+											<>
+												{(domain || author) && <span class="story-source-sep">&middot;</span>}
+												<a class="story-source-link" href={story.comments} target="_blank" rel="noopener noreferrer">Discuss</a>
+											</>
+										)}
+										{hasImage && (story.why_read || story.authors.length > 0) && (
+											<span class="why-info" tabindex="0">
+												<svg class="why-info-icon" xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+												<span class="why-tooltip">
+													{story.why_read && <><strong>Why read:</strong> {story.why_read}</>}
+													{story.why_read && story.authors.length > 0 && <br />}
+													{story.authors.length > 0 && (
+														<><strong>Authors:</strong> {story.authors.join(', ')}</>
+													)}
+												</span>
+											</span>
+										)}
+									</span>
+								)}
 							</div>
 						</article>
 						);
 					})}
 				</section>
-				);
-			})()}
+			)}
+			<div id="story-pool" hidden></div>
 
 			<Footer label={label} showDelayNote={isHomepage} day={day} />
 		</article>
@@ -377,8 +335,6 @@ const breadcrumbSchema = {
 </Layout>
 
 <script>
-	const day = document.getElementById('newspaper-sheet')!.getAttribute('data-day') as string;
-
 	const prevBtn = document.getElementById('prev-day-btn') as HTMLButtonElement;
 	const nextBtn = document.getElementById('next-day-btn') as HTMLButtonElement;
 
@@ -401,7 +357,7 @@ const breadcrumbSchema = {
 		imageModalImg.src = '';
 	}
 
-	document.querySelectorAll<HTMLImageElement>('.story-featured-image, .story-body img').forEach((img) => {
+	document.querySelectorAll<HTMLImageElement>('.story-featured-image').forEach((img) => {
 		img.classList.add('is-zoomable');
 		img.addEventListener('click', () => openImageModal(img.currentSrc || img.src, img.alt));
 	});
@@ -426,103 +382,299 @@ const breadcrumbSchema = {
 		if (nextTarget) window.location.href = `/${nextTarget}/`;
 	});
 
-	// Source and Interest filtering logic
+	// Broadsheet editorial composer
 	const sourceButtons = document.querySelectorAll('#source-filter-container .filter-btn');
-	const interestButtons = document.querySelectorAll('#interest-filter-container .filter-btn');
 	const storyCountEl = document.getElementById('masthead-story-count')!;
 	const noStoriesMessageEl = document.getElementById('no-stories-message')!;
-	const allStories = document.querySelectorAll('[data-source]');
+	const stage = document.getElementById('broadsheet-stage');
+	const pool = document.getElementById('story-pool');
+	const allStories = Array.from(document.querySelectorAll<HTMLElement>('#broadsheet-stage .story'));
+
+	const ALL_ROLE_CLASSES = ['is-lead', 'is-sublead', 'is-wire', 'is-feature', 'is-visual', 'is-brief'];
+
+	function makeDiv(className: string) {
+		const el = document.createElement('div');
+		el.className = className;
+		return el;
+	}
+
+	function makeRailHeading(text: string) {
+		const el = document.createElement('div');
+		el.className = 'rail-heading';
+		el.textContent = text;
+		return el;
+	}
+
+	function layoutBroadsheet(visibleStories: HTMLElement[]) {
+		if (!stage) return;
+		stage.innerHTML = '';
+		if (visibleStories.length === 0) return;
+
+		visibleStories.forEach((story) => {
+			story.classList.remove(...ALL_ROLE_CLASSES);
+			story.removeAttribute('data-rank');
+		});
+
+		const firstImgIdx = visibleStories.findIndex((s) => s.getAttribute('data-has-image') === 'true');
+
+		// ───────────────────────────────────────────────────────────────
+		// CASE B: Pure Typographic Edition (no images, e.g., GitHub tab)
+		// ───────────────────────────────────────────────────────────────
+		if (firstImgIdx === -1) {
+			const queue = [...visibleStories];
+			const lead = queue.shift()!;
+			lead.classList.add('is-lead');
+
+			const banner = makeDiv('spread-banner');
+			banner.appendChild(lead);
+			stage.appendChild(banner);
+
+			// 2-column sub-lead spread if enough stories
+			if (queue.length >= 2) {
+				const subLeads = queue.splice(0, 2);
+				const subSpread = makeDiv('spread-subleads');
+				subLeads.forEach((s) => {
+					s.classList.add('is-sublead');
+					subSpread.appendChild(s);
+				});
+				stage.appendChild(subSpread);
+			}
+
+			// Remaining stories in airy 3-column newspaper columns
+			if (queue.length > 0) {
+				const ledger = makeDiv('spread-columns');
+				queue.forEach((s) => {
+					s.classList.add('is-brief');
+					ledger.appendChild(s);
+				});
+				stage.appendChild(ledger);
+			}
+			return;
+		}
+
+		// ───────────────────────────────────────────────────────────────
+		// CASE A: Illustrated Broadsheet Edition
+		// ───────────────────────────────────────────────────────────────
+		const lead = visibleStories[firstImgIdx];
+		lead.classList.add('is-lead');
+
+		const textQueue: HTMLElement[] = [];
+		const imgQueue: HTMLElement[] = [];
+
+		visibleStories.forEach((story, idx) => {
+			if (idx === firstImgIdx) return;
+			if (story.getAttribute('data-has-image') === 'true') {
+				imgQueue.push(story);
+			} else {
+				textQueue.push(story);
+			}
+		});
+
+		// SPREAD 1: 2-Column Broadsheet Front Page (Lead Centerpiece | The Wire)
+		if (textQueue.length > 0) {
+			const wireCount = Math.min(3, textQueue.length);
+			const rightStories = textQueue.splice(0, wireCount);
+			const front = makeDiv('spread-front-duo');
+
+			const centerCol = makeDiv('front-center');
+			centerCol.appendChild(lead);
+
+			const rightCol = makeDiv('front-side front-side--right');
+			rightCol.appendChild(makeRailHeading('The Wire'));
+			rightStories.forEach((s, i) => {
+				s.classList.add('is-wire');
+				s.setAttribute('data-rank', String(i + 1).padStart(2, '0'));
+				rightCol.appendChild(s);
+			});
+
+			front.appendChild(centerCol);
+			front.appendChild(rightCol);
+			stage.appendChild(front);
+		} else {
+			// Only illustrated stories visible
+			const front = makeDiv('spread-front-solo');
+			front.appendChild(lead);
+			stage.appendChild(front);
+		}
+
+		// SUBSEQUENT SPREADS: Organic alternating editorial rhythm (always dense, never whitespacy 2-up rows)
+		let spreadIndex = 0;
+
+		while (imgQueue.length > 0 || textQueue.length > 0) {
+			// Pattern 1: Feature + Companion Stack (1 illustrated story paired with 3 text briefs, alternating left/right)
+			if (imgQueue.length > 0 && textQueue.length >= 3 && spreadIndex % 2 === 0) {
+				const feature = imgQueue.shift()!;
+				feature.classList.add('is-feature');
+				const companions = textQueue.splice(0, 3);
+
+				const isReversed = Math.floor(spreadIndex / 2) % 2 === 1;
+				const spread = makeDiv(`spread-feature-pair${isReversed ? ' is-reversed' : ''}`);
+
+				const featureCol = makeDiv('feature-main');
+				featureCol.appendChild(feature);
+
+				const companionCol = makeDiv('feature-stack');
+				companions.forEach((s, i) => {
+					s.classList.add(i === 0 ? 'is-sublead' : 'is-brief');
+					companionCol.appendChild(s);
+				});
+
+				if (isReversed) {
+					spread.appendChild(companionCol);
+					spread.appendChild(featureCol);
+				} else {
+					spread.appendChild(featureCol);
+					spread.appendChild(companionCol);
+				}
+				stage.appendChild(spread);
+				spreadIndex++;
+				continue;
+			}
+
+			// Pattern 2: 3-Up Illustrated Spread (tight 3-column visual band, fills width edge-to-edge)
+			if (imgQueue.length >= 3) {
+				const visuals = imgQueue.splice(0, 3);
+				const spread = makeDiv('spread-visuals');
+				spread.setAttribute('data-cols', '3');
+				visuals.forEach((s) => {
+					s.classList.add('is-visual');
+					spread.appendChild(s);
+				});
+				stage.appendChild(spread);
+
+				// Interleave a crisp 2-column brief band if enough text stories remain
+				if (textQueue.length >= 4 && imgQueue.length > 0) {
+					const briefs = textQueue.splice(0, 4);
+					const cols = makeDiv('spread-columns');
+					briefs.forEach((s) => {
+						s.classList.add('is-brief');
+						cols.appendChild(s);
+					});
+					stage.appendChild(cols);
+				}
+				spreadIndex++;
+				continue;
+			}
+
+			// Pattern 3: 2 Illustrated Stories + 3rd Column Companion Stack (3-column dense spread, avoids empty 2-up!)
+			if (imgQueue.length === 2 && textQueue.length >= 2) {
+				const visuals = imgQueue.splice(0, 2);
+				const railCount = Math.min(3, textQueue.length);
+				const railStories = textQueue.splice(0, railCount);
+
+				const spread = makeDiv('spread-visuals-plus-rail');
+				visuals.forEach((s) => {
+					s.classList.add('is-visual');
+					spread.appendChild(s);
+				});
+
+				const railCol = makeDiv('visuals-rail');
+				railStories.forEach((s, i) => {
+					s.classList.add(i === 0 ? 'is-sublead' : 'is-brief');
+					railCol.appendChild(s);
+				});
+				spread.appendChild(railCol);
+				stage.appendChild(spread);
+				spreadIndex++;
+				continue;
+			}
+
+			// Pattern 4: 2 Illustrated Stories with no text left -> horizontal split-card pair (image beside title)
+			if (imgQueue.length === 2) {
+				const visuals = imgQueue.splice(0, 2);
+				const spread = makeDiv('spread-visuals-compact');
+				visuals.forEach((s) => {
+					s.classList.add('is-visual');
+					spread.appendChild(s);
+				});
+				stage.appendChild(spread);
+				spreadIndex++;
+				continue;
+			}
+
+			// Remaining single image story
+			if (imgQueue.length === 1) {
+				const feature = imgQueue.shift()!;
+				feature.classList.add('is-feature');
+				if (textQueue.length > 0) {
+					const companions = textQueue.splice(0, Math.min(3, textQueue.length));
+					const spread = makeDiv('spread-feature-pair');
+					const featureCol = makeDiv('feature-main');
+					featureCol.appendChild(feature);
+					const companionCol = makeDiv('feature-stack');
+					companions.forEach((s, i) => {
+						s.classList.add(i === 0 ? 'is-sublead' : 'is-brief');
+						companionCol.appendChild(s);
+					});
+					spread.appendChild(featureCol);
+					spread.appendChild(companionCol);
+					stage.appendChild(spread);
+				} else {
+					const spread = makeDiv('spread-front-solo');
+					spread.appendChild(feature);
+					stage.appendChild(spread);
+				}
+				spreadIndex++;
+				continue;
+			}
+
+			// Remaining text-only stories -> balanced 2-column newspaper grid
+			if (textQueue.length > 0) {
+				const briefs = textQueue.splice(0, textQueue.length);
+				const cols = makeDiv('spread-columns');
+				if (briefs.length === 1) cols.setAttribute('data-cols', '1');
+				briefs.forEach((s) => {
+					s.classList.add('is-brief');
+					cols.appendChild(s);
+				});
+				stage.appendChild(cols);
+				spreadIndex++;
+			}
+		}
+	}
 
 	function updateActiveFilters() {
 		const activeSourceBtn = document.querySelector('#source-filter-container .filter-btn.active');
-		const activeInterestBtn = document.querySelector('#interest-filter-container .filter-btn.active');
-
 		const sourceFilter = activeSourceBtn ? activeSourceBtn.getAttribute('data-filter')! : 'hn';
-		const interestFilter = activeInterestBtn ? activeInterestBtn.getAttribute('data-filter')! : 'all';
 
-		let visibleCount = 0;
-		const visibleStories: Element[] = [];
+		const visibleStories: HTMLElement[] = [];
 
 		allStories.forEach((story) => {
 			const source = story.getAttribute('data-source');
-			const interest = story.getAttribute('data-interest');
 
 			let sourceMatch = false;
-			if (sourceFilter === 'news') {
-				sourceMatch = (source === 'news');
-			} else if (sourceFilter === 'github') {
+			if (sourceFilter === 'github') {
 				sourceMatch = (source === 'github');
 			} else if (sourceFilter === 'hn') {
-				sourceMatch = (source === 'hn' || (source !== 'news' && source !== 'github'));
+				sourceMatch = (source !== 'github');
 			} else if (sourceFilter === 'all') {
 				sourceMatch = true;
 			}
 
-			const interestMatch = (interestFilter === 'all' ||
-				(interestFilter === '9' ? (interest === '9' || interest === '10') : interest === interestFilter));
-
-			story.classList.remove('is-lead', 'is-feature', 'is-feature-reverse');
-
-			if (sourceMatch && interestMatch) {
+			if (sourceMatch) {
 				story.removeAttribute('data-hidden');
 				visibleStories.push(story);
-				visibleCount++;
 			} else {
 				story.setAttribute('data-hidden', 'true');
+				pool?.appendChild(story);
 			}
 		});
 
-		// Re-derive is-lead / is-feature from the currently VISIBLE order, not the
-		// server-rendered order — hidden stories can otherwise collapse the gap and
-		// put a feature spread right after the lead.
-		visibleStories.forEach((story, i) => {
-			if (i === 0) {
-				story.classList.add('is-lead');
-				return;
-			}
-			if (i === 1) {
-				// A feature can never be the very next visible story after the lead.
-				return;
-			}
-			if (story.getAttribute('data-feature') === 'true') {
-				story.classList.add('is-feature');
-				if (story.getAttribute('data-feature-reverse') === 'true') {
-					story.classList.add('is-feature-reverse');
-				}
-			}
-		});
+		layoutBroadsheet(visibleStories);
 
+		const visibleCount = visibleStories.length;
 		storyCountEl.textContent = `${visibleCount} ${visibleCount === 1 ? 'Story' : 'Stories'}`;
+		noStoriesMessageEl.style.display = visibleCount === 0 ? 'block' : 'none';
 
-		if (visibleCount === 0) {
-			noStoriesMessageEl.style.display = 'block';
-		} else {
-			noStoriesMessageEl.style.display = 'none';
-		}
-
-		// Update mobile trigger text
 		const sourceFilterText = document.getElementById('source-filter-text');
-		const interestFilterText = document.getElementById('interest-filter-text');
-		
 		if (sourceFilterText && activeSourceBtn) {
 			sourceFilterText.textContent = activeSourceBtn.textContent;
-		}
-		if (interestFilterText && activeInterestBtn) {
-			interestFilterText.textContent = activeInterestBtn.textContent;
 		}
 	}
 
 	sourceButtons.forEach((btn) => {
 		btn.addEventListener('click', () => {
 			sourceButtons.forEach((b) => b.classList.remove('active'));
-			btn.classList.add('active');
-			updateActiveFilters();
-		});
-	});
-
-	interestButtons.forEach((btn) => {
-		btn.addEventListener('click', () => {
-			interestButtons.forEach((b) => b.classList.remove('active'));
 			btn.classList.add('active');
 			updateActiveFilters();
 		});
@@ -536,21 +688,19 @@ const breadcrumbSchema = {
 		if (trigger) {
 			trigger.addEventListener('click', (e) => {
 				e.stopPropagation();
-				// Toggle this one, close all others
 				const isOpen = group.classList.contains('open');
 				filterGroups.forEach((g) => {
 					g.classList.remove('open');
 					g.querySelector('.filter-mobile-trigger')?.setAttribute('aria-expanded', 'false');
 				});
-				
+
 				if (!isOpen) {
 					group.classList.add('open');
 					trigger.setAttribute('aria-expanded', 'true');
 				}
 			});
 		}
-		
-		// When clicking a button inside options, close the dropdown
+
 		const options = group.querySelectorAll('.filter-btn');
 		options.forEach((btn) => {
 			btn.addEventListener('click', () => {
@@ -560,7 +710,6 @@ const breadcrumbSchema = {
 		});
 	});
 
-	// Close dropdowns when clicking outside
 	document.addEventListener('click', () => {
 		filterGroups.forEach((group) => {
 			group.classList.remove('open');
@@ -568,25 +717,25 @@ const breadcrumbSchema = {
 		});
 	});
 
-	// Run initial filter application on load
 	updateActiveFilters();
-
 </script>
 
 <style>
+	.story-figure {
+		margin: 0.7rem 0 0.55rem;
+	}
+
+	/* Seamless ink-on-newsprint illustration: no box border, no background once loaded */
 	.story-image-wrapper {
 		position: relative;
 		width: 100%;
-		max-width: 560px;
-		height: auto;
-		aspect-ratio: 560 / 418;
 		overflow: hidden;
-		border-radius: 4px;
-		margin: 1em 0;
-		background-color: var(--bg-sheet-alt);
+		background: transparent;
 	}
 
 	.story-image-wrapper.is-loading {
+		aspect-ratio: 560 / 418;
+		background-color: var(--bg-sheet-alt);
 		animation: shimmer 1.5s infinite ease-in-out;
 	}
 
@@ -605,141 +754,28 @@ const breadcrumbSchema = {
 	.story-featured-image {
 		width: 100%;
 		height: auto;
-		aspect-ratio: 560 / 418;
 		display: block;
-		border-radius: 4px;
 		mix-blend-mode: multiply;
 		cursor: zoom-in;
-		filter: contrast(1.12) brightness(1.04) saturate(0.95);
-		transition: filter 0.4s ease, opacity 0.4s ease;
+		/* Push warm off-white JPEG paper tone to pure white so multiply erases the box completely */
+		filter: brightness(1.09) contrast(1.18) saturate(0.95);
+		transition: opacity 0.3s ease, filter 0.3s ease;
 	}
 
 	.story-featured-image.loading {
-		filter: blur(15px) contrast(1.12) brightness(1.04) saturate(0.95) !important;
-		opacity: 0.6 !important;
-	}
-
-	:global([data-theme="dark"]) .story-featured-image {
-		mix-blend-mode: normal;
-		opacity: 0.8;
-		filter: brightness(0.75) contrast(1.05) saturate(0.85);
-	}
-
-	:global([data-theme="dark"]) .story-featured-image.loading {
-		filter: blur(15px) brightness(0.75) contrast(1.05) saturate(0.85) !important;
+		filter: blur(12px) brightness(1.09) contrast(1.18) saturate(0.95) !important;
 		opacity: 0.5 !important;
 	}
 
-	@media (min-width: 720px) {
-		.story.is-lead:has(.story-image-wrapper) {
-			display: grid;
-			grid-template-columns: 1fr 1.2fr;
-			grid-auto-flow: row dense;
-			column-gap: 2rem;
-		}
-
-		.story.is-lead:has(.story-image-wrapper)::before,
-		.story.is-lead:has(.story-image-wrapper) .story-byline,
-		.story.is-lead:has(.story-image-wrapper) .story-headline {
-			grid-column: 1 / span 2;
-		}
-
-		.story.is-lead:has(.story-image-wrapper) .story-image-wrapper {
-			grid-column: 1;
-			margin: 0;
-		}
-
-		.story.is-lead:has(.story-image-wrapper) .story-body {
-			grid-column: 2;
-			column-count: 1 !important;
-		}
+	:global([data-theme="dark"]) .story-featured-image {
+		mix-blend-mode: lighten;
+		border-radius: 0;
+		opacity: 0.92;
+		filter: invert(0.87) hue-rotate(180deg) sepia(0.2) contrast(1.15) brightness(0.96);
 	}
 
-	/*
-	 * Section label for the lead story and periodic feature spreads, rendered as a
-	 * pseudo-element (not a template-level element) because the client-side filter
-	 * script reassigns the "is-lead" class to whichever story ends up first-visible —
-	 * a ::before tied to the class always tracks the runtime element, not the
-	 * server-sorted index.
-	 */
-	.story.is-lead::before,
-	.story.is-feature::before {
-		display: block;
-		margin: 0 0 0.35rem;
-		font-family: var(--font-display);
-		font-size: 0.66rem;
-		font-weight: 700;
-		letter-spacing: 0.09em;
-		text-transform: uppercase;
-		color: var(--accent-ink);
-	}
-
-	.story.is-lead::before {
-		content: '\2022  Top Story';
-	}
-
-	.story.is-feature::before {
-		content: '\2022  Featured';
-	}
-
-	/* Regular stories with an image: just a slightly rounded image, no card box */
-	.story.has-image:not(.is-lead):not(.is-feature) .story-featured-image {
-		border-radius: 6px;
-	}
-
-	/* Denser "in brief" treatment for regular stories without an image */
-	.story.no-image:not(.is-lead) .story-headline {
-		font-size: 1rem;
-	}
-
-	.story.no-image:not(.is-lead) .story-body {
-		font-size: 0.78rem;
-	}
-
-	/* Periodic feature spread: breaks the column flow for rhythm */
-	.story.is-feature {
-		padding: 1.1rem 0 1rem;
-		border-bottom: 1px solid var(--rule-soft);
-		margin-bottom: 1.5rem;
-	}
-
-	.story.is-feature .story-headline {
-		font-size: clamp(1.2rem, 2.4vw, 1.6rem);
-	}
-
-	@media (min-width: 720px) {
-		.story.is-feature {
-			column-span: all;
-			display: grid;
-			grid-template-columns: 1fr 1.3fr;
-			grid-auto-flow: row dense;
-			column-gap: 2.2rem;
-			align-items: start;
-		}
-
-		.story.is-feature::before,
-		.story.is-feature .story-byline,
-		.story.is-feature .story-headline {
-			grid-column: 1 / -1;
-		}
-
-		.story.is-feature .story-image-wrapper {
-			grid-column: 1;
-			margin: 0;
-		}
-
-		.story.is-feature .story-body {
-			grid-column: 2;
-			column-count: 1 !important;
-			font-size: 0.86rem;
-		}
-
-		.story.is-feature-reverse .story-image-wrapper {
-			grid-column: 2;
-		}
-
-		.story.is-feature-reverse .story-body {
-			grid-column: 1;
-		}
+	:global([data-theme="dark"]) .story-featured-image.loading {
+		filter: blur(12px) invert(0.87) hue-rotate(180deg) sepia(0.2) contrast(1.15) brightness(0.96) !important;
+		opacity: 0.45 !important;
 	}
 </style>
