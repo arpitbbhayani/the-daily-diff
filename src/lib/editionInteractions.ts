@@ -1,13 +1,16 @@
 import type { User } from 'firebase/auth';
 import { initAuth, signInWithGoogle, subscribeAuth } from './auth';
 import { isFirebaseConfigured } from './firebase';
+import { getReaderPreferences } from './preferences';
 import {
 	deleteMarginNote,
+	fetchEditionReads,
 	fetchUserBookmarks,
 	fetchUserNotes,
 	removeBookmark,
 	sanitizeStoryId,
 	saveBookmark,
+	saveEditionReads,
 	saveMarginNote,
 	type BookmarkRecord,
 	type MarginNoteRecord,
@@ -93,6 +96,23 @@ export function initEditionInteractions() {
 	let loadingUserPromise: Promise<void> | null = null;
 	let userBookmarks = new Map<string, BookmarkRecord>();
 	let userNotes = new Map<string, MarginNoteRecord>();
+	let userReadIds = new Set<string>();
+	const totalStories = storyMap.size;
+	const hideReadToggle = document.getElementById('hide-read-toggle');
+
+	function emitReadsUpdated() {
+		window.dispatchEvent(
+			new CustomEvent('tdd-reads-updated', {
+				detail: { day, readCount: userReadIds.size, totalStories },
+			})
+		);
+	}
+
+	function syncHideReadVisibility() {
+		if (hideReadToggle) {
+			hideReadToggle.hidden = !currentUser;
+		}
+	}
 
 	async function loadUserState(user: User): Promise<void> {
 		if (loadedUid === user.uid) return;
@@ -100,15 +120,19 @@ export function initEditionInteractions() {
 
 		loadingUserPromise = (async () => {
 			try {
-				const [bookmarks, notes] = await Promise.all([
+				const [bookmarks, notes, readIds] = await Promise.all([
 					fetchUserBookmarks(user.uid),
 					fetchUserNotes(user.uid),
+					fetchEditionReads(user.uid, day),
 				]);
 				userBookmarks = bookmarks;
 				userNotes = notes;
+				userReadIds = readIds;
 				loadedUid = user.uid;
+				syncHideReadVisibility();
 				renderAllStories();
 				emitUnreadCount();
+				emitReadsUpdated();
 			} catch (err) {
 				console.warn('Failed to load user state:', err);
 			} finally {
@@ -145,6 +169,22 @@ export function initEditionInteractions() {
 		const entry = storyMap.get(storyId);
 		if (!entry) return;
 		const { el } = entry;
+
+		// Read state (strictly shown when signed in)
+		const readSlot = el.querySelector<HTMLElement>('[data-read-slot]');
+		const readBtn = el.querySelector<HTMLElement>('[data-action="toggle-read"]');
+		const isRead = Boolean(currentUser && userReadIds.has(storyId));
+
+		el.classList.toggle('is-read', isRead);
+		if (readSlot) {
+			readSlot.hidden = !currentUser;
+		}
+		if (readBtn) {
+			readBtn.classList.toggle('is-active', isRead);
+			readBtn.setAttribute('aria-pressed', String(isRead));
+			readBtn.setAttribute('aria-label', isRead ? 'Mark story as unread' : 'Mark story as read');
+			readBtn.title = isRead ? 'Marked as read · Click to mark unread' : 'Mark as read';
+		}
 
 		// Bookmark button
 		const bookmarkBtn = el.querySelector<HTMLElement>('[data-action="bookmark"]');
@@ -213,6 +253,39 @@ export function initEditionInteractions() {
 		} catch {
 			showToast('Sign-in failed. Please try again.');
 			return null;
+		}
+	}
+
+	async function setStoryRead(storyId: string, shouldBeRead: boolean, silent = false) {
+		if (!currentUser || !storyMap.has(storyId)) return;
+		const wasRead = userReadIds.has(storyId);
+		if (wasRead === shouldBeRead) return;
+
+		if (shouldBeRead) {
+			userReadIds.add(storyId);
+		} else {
+			userReadIds.delete(storyId);
+		}
+		renderStoryState(storyId);
+		emitReadsUpdated();
+
+		try {
+			await saveEditionReads(currentUser.uid, day, userReadIds, totalStories);
+			if (!silent) {
+				showToast(shouldBeRead ? 'Marked as read' : 'Marked as unread');
+			}
+		} catch (err) {
+			console.error('Failed to sync read state:', err);
+			if (wasRead) {
+				userReadIds.add(storyId);
+			} else {
+				userReadIds.delete(storyId);
+			}
+			renderStoryState(storyId);
+			emitReadsUpdated();
+			if (!silent) {
+				showToast('Could not update read state.');
+			}
 		}
 	}
 
@@ -367,12 +440,26 @@ export function initEditionInteractions() {
 			if (!storyId) return;
 
 			const action = actionBtn.getAttribute('data-action');
-			if (action === 'bookmark') {
+			if (action === 'toggle-read') {
+				e.preventDefault();
+				const currentlyRead = userReadIds.has(storyId);
+				setStoryRead(storyId, !currentlyRead, false);
+			} else if (action === 'bookmark') {
 				e.preventDefault();
 				handleBookmark(storyId);
 			} else if (action === 'note') {
 				e.preventDefault();
 				openNoteDrawer(storyId);
+			}
+			return;
+		}
+
+		const outboundLink = target.closest<HTMLAnchorElement>('.story-headline a, .story-source-link');
+		if (outboundLink && currentUser && getReaderPreferences().autoMarkRead) {
+			const article = outboundLink.closest<HTMLElement>('.story[data-story-id]');
+			const storyId = article ? sanitizeStoryId(article.getAttribute('data-story-id') || '') : '';
+			if (storyId && !userReadIds.has(storyId)) {
+				setStoryRead(storyId, true, true);
 			}
 			return;
 		}
@@ -385,6 +472,19 @@ export function initEditionInteractions() {
 				e.preventDefault();
 				openNoteDrawer(storyId);
 			}
+		}
+	});
+
+	// Auto-mark as read on middle-click (new tab) for outbound story links
+	sheet.addEventListener('auxclick', (e) => {
+		if (e.button !== 1 || !currentUser || !getReaderPreferences().autoMarkRead) return;
+		const target = e.target as HTMLElement | null;
+		const outboundLink = target?.closest<HTMLAnchorElement>('.story-headline a, .story-source-link');
+		if (!outboundLink) return;
+		const article = outboundLink.closest<HTMLElement>('.story[data-story-id]');
+		const storyId = article ? sanitizeStoryId(article.getAttribute('data-story-id') || '') : '';
+		if (storyId && !userReadIds.has(storyId)) {
+			setStoryRead(storyId, true, true);
 		}
 	});
 
@@ -412,11 +512,14 @@ export function initEditionInteractions() {
 	initAuth();
 	subscribeAuth(async (user) => {
 		currentUser = user;
+		syncHideReadVisibility();
 		if (!user) {
 			loadedUid = null;
 			userBookmarks = new Map();
 			userNotes = new Map();
+			userReadIds = new Set();
 			renderAllStories();
+			emitReadsUpdated();
 			return;
 		}
 

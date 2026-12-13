@@ -217,13 +217,26 @@ const breadcrumbSchema = {
 							<button class="filter-btn" data-filter="github">GITHUB</button>
 						</div>
 					</div>
+					<button
+						type="button"
+						id="hide-read-toggle"
+						class="filter-btn hide-read-toggle"
+						aria-pressed="false"
+						title="Hide stories you have already read"
+						hidden
+					>
+						<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+						<span>Hide read</span>
+						<span class="hide-read-count" id="hide-read-count" hidden>0</span>
+					</button>
 					<span class="filter-bar-sep" aria-hidden="true"></span>
 					<AuthControl />
 				</div>
 			</header>
 
 			<div class="no-stories-message" id="no-stories-message">
-				<p>No stories match the selected filters in today's edition.</p>
+				<p id="no-stories-text">No stories match the selected filters in today's edition.</p>
+				<button type="button" id="show-read-btn" class="filter-btn show-read-btn" hidden>Show read stories</button>
 			</div>
 
 			{stories.length > 0 && (
@@ -328,6 +341,18 @@ const breadcrumbSchema = {
 									</span>
 								)}
 								<span class="story-reader-tools">
+									<span class="story-read-slot" data-read-slot hidden>
+										<button
+											type="button"
+											class="story-tool-btn story-tool-btn--read"
+											data-action="toggle-read"
+											aria-label="Mark story as read"
+											aria-pressed="false"
+											title="Mark as read"
+										>
+											<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+										</button>
+									</span>
 									<button
 										type="button"
 										class="story-tool-btn story-tool-btn--bookmark"
@@ -673,14 +698,44 @@ const breadcrumbSchema = {
 		}
 	}
 
+	const hideReadToggle = document.getElementById('hide-read-toggle') as HTMLButtonElement | null;
+	const hideReadCountEl = document.getElementById('hide-read-count') as HTMLElement | null;
+	const noStoriesTextEl = document.getElementById('no-stories-text') as HTMLElement | null;
+	const showReadBtn = document.getElementById('show-read-btn') as HTMLButtonElement | null;
+
+	let hideRead = false;
+	let userManuallySwitchedTab = false;
+
+	function applyTabFilter(tab: string) {
+		const targetBtn = Array.from(sourceButtons).find((b) => b.getAttribute('data-filter') === tab);
+		if (!targetBtn) return false;
+		sourceButtons.forEach((b) => b.classList.remove('active'));
+		targetBtn.classList.add('active');
+		return true;
+	}
+
+	// Apply locally cached default tab before first layout to avoid flicker
+	try {
+		const rawPrefs = localStorage.getItem('tdd_prefs_v1');
+		if (rawPrefs) {
+			const parsed = JSON.parse(rawPrefs);
+			if (parsed && typeof parsed.defaultTab === 'string') {
+				applyTabFilter(parsed.defaultTab);
+			}
+		}
+	} catch {}
+
 	function updateActiveFilters() {
 		const activeSourceBtn = document.querySelector('#source-filter-container .filter-btn.active');
 		const sourceFilter = activeSourceBtn ? activeSourceBtn.getAttribute('data-filter')! : 'hn';
 
 		const visibleStories: HTMLElement[] = [];
+		let tabTotal = 0;
+		let tabReadCount = 0;
 
 		allStories.forEach((story) => {
 			const source = story.getAttribute('data-source');
+			const isRead = story.classList.contains('is-read');
 
 			let sourceMatch = false;
 			if (sourceFilter === 'github') {
@@ -692,6 +747,11 @@ const breadcrumbSchema = {
 			}
 
 			if (sourceMatch) {
+				tabTotal++;
+				if (isRead) tabReadCount++;
+			}
+
+			if (sourceMatch && !(hideRead && isRead)) {
 				story.removeAttribute('data-hidden');
 				visibleStories.push(story);
 			} else {
@@ -703,8 +763,35 @@ const breadcrumbSchema = {
 		layoutBroadsheet(visibleStories);
 
 		const visibleCount = visibleStories.length;
-		storyCountEl.textContent = `${visibleCount} ${visibleCount === 1 ? 'Story' : 'Stories'}`;
-		noStoriesMessageEl.style.display = visibleCount === 0 ? 'block' : 'none';
+		if (tabReadCount > 0 && !hideRead) {
+			storyCountEl.textContent = `${tabTotal} ${tabTotal === 1 ? 'Story' : 'Stories'} · ${tabReadCount} Read`;
+		} else if (hideRead && tabReadCount > 0) {
+			storyCountEl.textContent = `${visibleCount} Unread · ${tabReadCount} Read`;
+		} else {
+			storyCountEl.textContent = `${visibleCount} ${visibleCount === 1 ? 'Story' : 'Stories'}`;
+		}
+
+		if (hideReadCountEl) {
+			hideReadCountEl.textContent = String(tabReadCount);
+			hideReadCountEl.hidden = tabReadCount === 0;
+		}
+
+		if (visibleCount === 0) {
+			noStoriesMessageEl.style.display = 'block';
+			if (hideRead && tabReadCount > 0) {
+				if (noStoriesTextEl) {
+					noStoriesTextEl.textContent = "All caught up! Every story in this tab is marked as read.";
+				}
+				if (showReadBtn) showReadBtn.hidden = false;
+			} else {
+				if (noStoriesTextEl) {
+					noStoriesTextEl.textContent = "No stories match the selected filters in today's edition.";
+				}
+				if (showReadBtn) showReadBtn.hidden = true;
+			}
+		} else {
+			noStoriesMessageEl.style.display = 'none';
+		}
 
 		const sourceFilterText = document.getElementById('source-filter-text');
 		if (sourceFilterText && activeSourceBtn) {
@@ -714,10 +801,52 @@ const breadcrumbSchema = {
 
 	sourceButtons.forEach((btn) => {
 		btn.addEventListener('click', () => {
+			userManuallySwitchedTab = true;
 			sourceButtons.forEach((b) => b.classList.remove('active'));
 			btn.classList.add('active');
 			updateActiveFilters();
 		});
+	});
+
+	hideReadToggle?.addEventListener('click', () => {
+		hideRead = !hideRead;
+		hideReadToggle.classList.toggle('active', hideRead);
+		hideReadToggle.setAttribute('aria-pressed', String(hideRead));
+		updateActiveFilters();
+	});
+
+	showReadBtn?.addEventListener('click', () => {
+		hideRead = false;
+		if (hideReadToggle) {
+			hideReadToggle.classList.remove('active');
+			hideReadToggle.setAttribute('aria-pressed', 'false');
+		}
+		updateActiveFilters();
+	});
+
+	window.addEventListener('tdd-reads-updated', () => {
+		updateActiveFilters();
+	});
+
+	window.addEventListener('tdd-auth-changed', (e: Event) => {
+		const detail = (e as CustomEvent<{ user: unknown; ready: boolean }>).detail;
+		if (detail && !detail.user && hideRead) {
+			hideRead = false;
+			if (hideReadToggle) {
+				hideReadToggle.classList.remove('active');
+				hideReadToggle.setAttribute('aria-pressed', 'false');
+			}
+			updateActiveFilters();
+		}
+	});
+
+	window.addEventListener('tdd-preferences-changed', (e: Event) => {
+		const prefs = (e as CustomEvent<{ defaultTab?: string }>).detail;
+		if (!userManuallySwitchedTab && prefs?.defaultTab) {
+			if (applyTabFilter(prefs.defaultTab)) {
+				updateActiveFilters();
+			}
+		}
 	});
 
 	// Mobile dropdown toggle logic

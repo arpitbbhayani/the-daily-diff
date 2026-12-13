@@ -2,6 +2,7 @@ import {
 	collection,
 	deleteDoc,
 	doc,
+	getDoc,
 	getDocs,
 	serverTimestamp,
 	setDoc,
@@ -40,6 +41,34 @@ export interface MarginNoteRecord {
 	createdAtMs: number;
 	updatedAtMs: number;
 }
+
+export interface EditionReadRecord {
+	day: string;
+	storyIds: string[];
+	totalStories: number;
+	updatedAtMs: number;
+}
+
+export type ThemePreference = 'light' | 'dark';
+export type DefaultTabPreference = 'hn' | 'github' | 'news';
+export type FontSizePreference = 'small' | 'normal' | 'large';
+export type DensityPreference = 'comfortable' | 'compact';
+
+export interface ReaderPreferences {
+	theme: ThemePreference;
+	defaultTab: DefaultTabPreference;
+	fontSize: FontSizePreference;
+	density: DensityPreference;
+	autoMarkRead: boolean;
+}
+
+export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
+	theme: 'light',
+	defaultTab: 'hn',
+	fontSize: 'normal',
+	density: 'comfortable',
+	autoMarkRead: true,
+};
 
 export function sanitizeStoryId(rawId: string): string {
 	return rawId.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -239,6 +268,144 @@ export async function deleteMarginNote(uid: string, storyId: string): Promise<vo
 	const id = sanitizeStoryId(storyId);
 	const ref = doc(db, 'users', uid, 'notes', id);
 	await deleteDoc(ref);
+}
+
+// ---------------------------------------------------------------------------
+// Synced Edition Read Tracking (users/{uid}/reads/{day})
+// ---------------------------------------------------------------------------
+
+export async function fetchEditionReads(uid: string, day: string): Promise<Set<string>> {
+	const db = getFirebaseDb();
+	const readIds = new Set<string>();
+	if (!db || !day) return readIds;
+
+	const ref = doc(db, 'users', uid, 'reads', day);
+	const snap = await getDoc(ref);
+	if (!snap.exists()) return readIds;
+
+	const data = snap.data();
+	if (Array.isArray(data.storyIds)) {
+		for (const id of data.storyIds) {
+			if (typeof id === 'string' && id.trim()) {
+				readIds.add(sanitizeStoryId(id));
+			}
+		}
+	}
+
+	return readIds;
+}
+
+export async function fetchAllEditionReads(uid: string): Promise<Map<string, EditionReadRecord>> {
+	const db = getFirebaseDb();
+	const result = new Map<string, EditionReadRecord>();
+	if (!db) return result;
+
+	const colRef = collection(db, 'users', uid, 'reads');
+	const snap = await getDocs(colRef);
+
+	snap.forEach((docSnap) => {
+		const data = docSnap.data();
+		const storyIds = Array.isArray(data.storyIds)
+			? Array.from(
+					new Set(
+						data.storyIds
+							.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+							.map((id: string) => sanitizeStoryId(id))
+					)
+				)
+			: [];
+
+		if (storyIds.length > 0) {
+			result.set(docSnap.id, {
+				day: data.day || docSnap.id,
+				storyIds,
+				totalStories: typeof data.totalStories === 'number' ? data.totalStories : 0,
+				updatedAtMs: timestampToMs(data.updatedAt),
+			});
+		}
+	});
+
+	return result;
+}
+
+export async function saveEditionReads(
+	uid: string,
+	day: string,
+	storyIds: Iterable<string>,
+	totalStories: number
+): Promise<void> {
+	const db = getFirebaseDb();
+	if (!db || !day) return;
+
+	const normalized = Array.from(new Set(Array.from(storyIds).map((id) => sanitizeStoryId(id)).filter(Boolean)));
+	const ref = doc(db, 'users', uid, 'reads', day);
+
+	if (normalized.length === 0) {
+		await deleteDoc(ref);
+		return;
+	}
+
+	await setDoc(
+		ref,
+		{
+			day,
+			storyIds: normalized,
+			totalStories,
+			updatedAt: serverTimestamp(),
+		},
+		{ merge: true }
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Cross-Device Reader Preferences (users/{uid}/preferences/reader)
+// ---------------------------------------------------------------------------
+
+export function normalizePreferences(raw: Partial<Record<string, unknown>> | null | undefined): ReaderPreferences {
+	const theme: ThemePreference = raw?.theme === 'dark' ? 'dark' : 'light';
+	const defaultTab: DefaultTabPreference =
+		raw?.defaultTab === 'github' || raw?.defaultTab === 'news' ? raw.defaultTab : 'hn';
+	const fontSize: FontSizePreference =
+		raw?.fontSize === 'small' || raw?.fontSize === 'large' ? raw.fontSize : 'normal';
+	const density: DensityPreference = raw?.density === 'compact' ? 'compact' : 'comfortable';
+	const autoMarkRead = typeof raw?.autoMarkRead === 'boolean' ? raw.autoMarkRead : true;
+
+	return {
+		theme,
+		defaultTab,
+		fontSize,
+		density,
+		autoMarkRead,
+	};
+}
+
+export async function fetchUserPreferences(uid: string): Promise<ReaderPreferences | null> {
+	const db = getFirebaseDb();
+	if (!db) return null;
+
+	const ref = doc(db, 'users', uid, 'preferences', 'reader');
+	const snap = await getDoc(ref);
+	if (!snap.exists()) return null;
+
+	return normalizePreferences(snap.data());
+}
+
+export async function saveUserPreferences(
+	uid: string,
+	prefs: Partial<ReaderPreferences>
+): Promise<void> {
+	const db = getFirebaseDb();
+	if (!db) return;
+
+	const ref = doc(db, 'users', uid, 'preferences', 'reader');
+	await setDoc(
+		ref,
+		{
+			...prefs,
+			updatedAt: serverTimestamp(),
+		},
+		{ merge: true }
+	);
 }
 
 // ---------------------------------------------------------------------------

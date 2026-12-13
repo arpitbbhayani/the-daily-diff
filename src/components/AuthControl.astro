@@ -13,7 +13,7 @@ const { showSavedLink = true, showWhyLink = true } = Astro.props;
 		class="masthead-auth-btn"
 		data-auth-signin
 		aria-label="Sign in with Google"
-		title="Sign in with Google to bookmark stories and write private notes"
+		title="Sign in with Google for bookmarks, private notes, synced read progress, and cross-device preferences"
 	>
 		<svg class="google-g-icon" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
 			<path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
@@ -51,6 +51,9 @@ const { showSavedLink = true, showWhyLink = true } = Astro.props;
 			<a href="/desk/" class="auth-dropdown-item" role="menuitem">
 				Your Desk
 			</a>
+			<button type="button" class="auth-dropdown-item" data-auth-prefs role="menuitem">
+				Reader Preferences
+			</button>
 			<button type="button" class="auth-dropdown-item auth-dropdown-item--danger" data-auth-signout role="menuitem">
 				Sign out
 			</button>
@@ -92,6 +95,14 @@ const { showSavedLink = true, showWhyLink = true } = Astro.props;
 					<strong>Private Margin Notes (Only Visible to You)</strong>
 					<span>Attach personal takeaways and follow-ups to any story. Every note is strictly private to your account, never shared, indexed, or visible to anyone else.</span>
 				</li>
+				<li>
+					<strong>Synced Read Progress &amp; Archive Tracking</strong>
+					<span>Check off stories as read (or auto-mark on click), hide read stories on any edition, and track your reading progress across the <a href="/archive/">Archive</a>.</span>
+				</li>
+				<li>
+					<strong>Cross-Device Reader Preferences</strong>
+					<span>Keep your Day/Night theme, default tab, font size, and layout density synced wherever you read.</span>
+				</li>
 			</ul>
 			<p class="why-signin-privacy">
 				100% private. No spam, no public profile, just Google sign-in for cross-device sync.
@@ -112,11 +123,90 @@ const { showSavedLink = true, showWhyLink = true } = Astro.props;
 	</div>
 </div>
 
+<div id="reader-prefs-modal" class="why-signin-backdrop" aria-hidden="true">
+	<div class="why-signin-modal prefs-modal" role="dialog" aria-modal="true" aria-labelledby="prefs-modal-title">
+		<header class="why-signin-header">
+			<span class="why-signin-kicker">Reader Preferences</span>
+			<button type="button" class="why-signin-close" data-prefs-close aria-label="Close">&times;</button>
+		</header>
+		<div class="why-signin-body prefs-modal-body">
+			<h2 id="prefs-modal-title" class="why-signin-title">Customize your broadsheet</h2>
+
+			<div class="prefs-row">
+				<div class="prefs-row-label">
+					<strong>Edition Theme</strong>
+					<span>Day newsprint or press-room Night</span>
+				</div>
+				<div class="prefs-segmented" role="group" aria-label="Edition Theme">
+					<button type="button" class="prefs-seg-btn" data-pref-key="theme" data-pref-val="light">Day</button>
+					<button type="button" class="prefs-seg-btn" data-pref-key="theme" data-pref-val="dark">Night</button>
+				</div>
+			</div>
+
+			<div class="prefs-row">
+				<div class="prefs-row-label">
+					<strong>Default Tab</strong>
+					<span>Opening tab on each edition</span>
+				</div>
+				<div class="prefs-segmented" role="group" aria-label="Default Tab">
+					<button type="button" class="prefs-seg-btn" data-pref-key="defaultTab" data-pref-val="hn">HN</button>
+					<button type="button" class="prefs-seg-btn" data-pref-key="defaultTab" data-pref-val="github">GITHUB</button>
+				</div>
+			</div>
+
+			<div class="prefs-row">
+				<div class="prefs-row-label">
+					<strong>Font Size</strong>
+					<span>Headline and copy scale</span>
+				</div>
+				<div class="prefs-segmented" role="group" aria-label="Font Size">
+					<button type="button" class="prefs-seg-btn" data-pref-key="fontSize" data-pref-val="small">Small</button>
+					<button type="button" class="prefs-seg-btn" data-pref-key="fontSize" data-pref-val="normal">Default</button>
+					<button type="button" class="prefs-seg-btn" data-pref-key="fontSize" data-pref-val="large">Large</button>
+				</div>
+			</div>
+
+			<div class="prefs-row">
+				<div class="prefs-row-label">
+					<strong>Layout Density</strong>
+					<span>Spacing between stories and columns</span>
+				</div>
+				<div class="prefs-segmented" role="group" aria-label="Layout Density">
+					<button type="button" class="prefs-seg-btn" data-pref-key="density" data-pref-val="comfortable">Comfortable</button>
+					<button type="button" class="prefs-seg-btn" data-pref-key="density" data-pref-val="compact">Compact</button>
+				</div>
+			</div>
+
+			<div class="prefs-row prefs-row--toggle">
+				<label class="prefs-checkbox-label" for="pref-auto-mark-read">
+					<input type="checkbox" id="pref-auto-mark-read" data-pref-toggle="autoMarkRead" checked />
+					<span>
+						<strong>Auto-mark as read on click</strong>
+						<em>Mark a story as read automatically when opening its link</em>
+					</span>
+				</label>
+			</div>
+
+			<p class="prefs-sync-status" id="prefs-sync-status">Synced across your devices</p>
+		</div>
+		<footer class="why-signin-footer">
+			<button type="button" class="margin-btn margin-btn--primary" data-prefs-close>Done</button>
+		</footer>
+	</div>
+</div>
+
 <script>
 	import { initAuth, signInWithGoogle, signOutUser, subscribeAuth } from '../lib/auth';
 	import { isFirebaseConfigured } from '../lib/firebase';
+	import {
+		getReaderPreferences,
+		initPreferencesSync,
+		updateReaderPreferences,
+	} from '../lib/preferences';
+	import type { ReaderPreferences } from '../lib/userStore';
 
 	initAuth();
+	initPreferencesSync();
 
 	const controls = document.querySelectorAll<HTMLElement>('[data-auth-control]');
 
@@ -228,6 +318,79 @@ const { showSavedLink = true, showWhyLink = true } = Astro.props;
 		if (e.key === 'Escape' && whyModal?.classList.contains('is-open')) {
 			closeWhyModal();
 		}
+		if (e.key === 'Escape' && prefsModal?.classList.contains('is-open')) {
+			closePrefsModal();
+		}
+	});
+
+	// Reader Preferences modal
+	const prefsModal = document.getElementById('reader-prefs-modal');
+	const prefsStatus = document.getElementById('prefs-sync-status');
+
+	function syncPrefsModalUi(prefs: ReaderPreferences) {
+		if (!prefsModal) return;
+		prefsModal.querySelectorAll<HTMLButtonElement>('[data-pref-key]').forEach((btn) => {
+			const key = btn.getAttribute('data-pref-key') as keyof ReaderPreferences | null;
+			const val = btn.getAttribute('data-pref-val');
+			if (!key) return;
+			const active = String(prefs[key]) === val;
+			btn.classList.toggle('is-active', active);
+			btn.setAttribute('aria-pressed', String(active));
+		});
+
+		const autoMarkCheckbox = prefsModal.querySelector<HTMLInputElement>('[data-pref-toggle="autoMarkRead"]');
+		if (autoMarkCheckbox) {
+			autoMarkCheckbox.checked = prefs.autoMarkRead;
+		}
+	}
+
+	function openPrefsModal() {
+		if (!prefsModal) return;
+		syncPrefsModalUi(getReaderPreferences());
+		if (prefsStatus) prefsStatus.textContent = 'Synced across your devices';
+		prefsModal.classList.add('is-open');
+		prefsModal.setAttribute('aria-hidden', 'false');
+		document.body.classList.add('modal-open');
+	}
+
+	function closePrefsModal() {
+		if (!prefsModal) return;
+		prefsModal.classList.remove('is-open');
+		prefsModal.setAttribute('aria-hidden', 'true');
+		document.body.classList.remove('modal-open');
+	}
+
+	prefsModal?.querySelectorAll('[data-prefs-close]').forEach((btn) => {
+		btn.addEventListener('click', closePrefsModal);
+	});
+
+	prefsModal?.addEventListener('click', (e) => {
+		if (e.target === prefsModal) closePrefsModal();
+	});
+
+	prefsModal?.querySelectorAll<HTMLButtonElement>('[data-pref-key]').forEach((btn) => {
+		btn.addEventListener('click', async () => {
+			const key = btn.getAttribute('data-pref-key') as keyof ReaderPreferences | null;
+			const val = btn.getAttribute('data-pref-val');
+			if (!key || !val) return;
+			if (prefsStatus) prefsStatus.textContent = 'Saving...';
+			const updated = await updateReaderPreferences({ [key]: val } as Partial<ReaderPreferences>);
+			syncPrefsModalUi(updated);
+			if (prefsStatus) prefsStatus.textContent = 'Saved · Synced across your devices';
+		});
+	});
+
+	prefsModal?.querySelector<HTMLInputElement>('[data-pref-toggle="autoMarkRead"]')?.addEventListener('change', async (e) => {
+		const checked = (e.currentTarget as HTMLInputElement).checked;
+		if (prefsStatus) prefsStatus.textContent = 'Saving...';
+		const updated = await updateReaderPreferences({ autoMarkRead: checked });
+		syncPrefsModalUi(updated);
+		if (prefsStatus) prefsStatus.textContent = 'Saved · Synced across your devices';
+	});
+
+	window.addEventListener('tdd-preferences-changed', (e: Event) => {
+		const prefs = (e as CustomEvent<ReaderPreferences>).detail;
+		if (prefs) syncPrefsModalUi(prefs);
 	});
 
 	controls.forEach((ctrl) => {
@@ -235,7 +398,14 @@ const { showSavedLink = true, showWhyLink = true } = Astro.props;
 		const whyLink = ctrl.querySelector<HTMLAnchorElement>('[data-auth-why-trigger]');
 		const menuTrigger = ctrl.querySelector<HTMLButtonElement>('[data-auth-menu-trigger]');
 		const dropdown = ctrl.querySelector<HTMLElement>('[data-auth-dropdown]');
+		const prefsBtn = ctrl.querySelector<HTMLButtonElement>('[data-auth-prefs]');
 		const signOutBtn = ctrl.querySelector<HTMLButtonElement>('[data-auth-signout]');
+
+		prefsBtn?.addEventListener('click', () => {
+			if (dropdown) dropdown.hidden = true;
+			menuTrigger?.setAttribute('aria-expanded', 'false');
+			openPrefsModal();
+		});
 
 		whyLink?.addEventListener('click', (e) => {
 			e.preventDefault();
