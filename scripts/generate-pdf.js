@@ -305,6 +305,18 @@ async function generatePdfForDay(page, day, port) {
     `,
   });
 
+  // Chromium embeds absolute URLs from the temporary preview server in PDFs.
+  await page.evaluate(() => {
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (!canonical) throw new Error('Missing canonical URL for PDF edition');
+
+    const publicOrigin = new URL(canonical.href).origin;
+    for (const link of document.querySelectorAll('a[href]')) {
+      if (link.origin !== location.origin || link.getAttribute('href').startsWith('#')) continue;
+      link.href = publicOrigin + link.pathname + link.search + link.hash;
+    }
+  });
+
   const pdfBuffer = await page.pdf({
     preferCSSPageSize: true,
     printBackground: true,
